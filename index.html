@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MNIST на смартфоні</title>
+<style>
+/* VOICE: інженерний даташит, спокійний і точний
+   IDEA: паспорт пристрою — смуга заголовка, панелі з вимірами
+   PICTURE: чорне полотно для малювання цифри на всю ширину телефона
+   COLOUR/TYPE: кобальт #1240e0, білий, чорний, блідо-сині зони; Space Grotesk + Inter
+   LAYOUT: одна колонка під телефон, панелі одна під одною */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d12,#e8ecf8);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#c9d3f5,#26304f);--blue:#1240e0;--mute:light-dark(#4a5578,#9aa6c9);--ok:light-dark(#0b7a3b,#5fd391);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,system-ui,sans-serif;margin:0;line-height:1.1}
+.wrap{max-width:560px;margin:0 auto;padding:0 14px 40px}
+button{font:600 16px/1 Inter,system-ui,sans-serif;min-height:46px;padding:0 18px;border-radius:10px;border:2px solid var(--blue);background:var(--blue);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.5}
+button:focus-visible{outline:3px solid #ffb800;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600;700&display=swap">
+</head>
+<body>
+
+<style>
+.strip{background:var(--blue);color:#fff;padding:16px 14px 14px}
+.strip h1{font-size:26px}
+.strip p{margin:6px 0 0;font-size:14px;opacity:.9}
+</style>
+<header class="strip">
+  <div class="wrap" style="padding-bottom:0">
+    <h1>MNIST CNN на смартфоні</h1>
+    <p id="proj">Lab4_MNIST_Classification (Edge Impulse, id 1187442) · CNN 16-32 int8 · інференс локально на телефоні</p>
+  </div>
+</header>
+
+<style>
+.panel{background:var(--zone);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}
+.panel h2{font-size:18px;margin-bottom:8px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+#status{font-weight:600}
+</style>
+<main class="wrap">
+  <section class="panel">
+    <h2>Пристрій</h2>
+    <dl class="kv">
+      <dt>Модель</dt><dd>2×Conv2D (16, 32) + MaxPool + Dense(10), ваги int8, 24,4 KB, рушій — JavaScript</dd>
+      <dt>Статус</dt><dd id="status">Завантаження моделі…</dd>
+      <dt>Браузер</dt><dd id="ua"></dd>
+      <dt>Ядер CPU</dt><dd id="cores"></dd>
+      <dt>Екран</dt><dd id="scr"></dd>
+    </dl>
+  </section>
+
+<style>
+.board{position:relative;width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;background:#000;touch-action:none;border:2px solid var(--line)}
+.board canvas{width:100%;height:100%;display:block}
+.hint{position:absolute;inset:auto 0 10px;text-align:center;color:#8891b0;font-size:14px;pointer-events:none}
+.row{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+.row button{flex:1}
+.res{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;margin-top:12px}
+.big{font:700 84px/1 "Space Grotesk",system-ui,sans-serif;text-align:center;color:var(--blue);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px 0}
+.small28{width:96px;height:96px;image-rendering:pixelated;border:1px solid var(--line);border-radius:8px;background:#000}
+.meta{font-size:14px}
+.bars{margin-top:10px;display:grid;gap:4px}
+.bar{display:grid;grid-template-columns:18px 1fr 54px;gap:8px;align-items:center;font-size:13px}
+.bar i{display:block;height:12px;border-radius:6px;background:var(--blue)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+  <section class="panel">
+    <h2>Намалюйте цифру 0–9</h2>
+    <div class="board"><canvas id="pad" width="280" height="280"></canvas><div class="hint" id="hint">малюйте пальцем тут</div></div>
+    <div class="row">
+      <button id="btnClassify" disabled>Розпізнати</button>
+      <button id="btnClear" class="ghost">Очистити</button>
+    </div>
+    <div class="res">
+      <div><div class="big" id="pred">–</div></div>
+      <div class="meta">
+        <div>Впевненість: <b id="conf">–</b></div>
+        <div>Час інференсу: <b id="tinf">–</b></div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><canvas class="small28" id="mini" width="28" height="28"></canvas><span style="color:var(--mute)">вхід моделі 28×28</span></div>
+      </div>
+    </div>
+    <div class="bars" id="bars"></div>
+  </section>
+
+<style>
+.prog{height:10px;border-radius:5px;background:var(--bg);border:1px solid var(--line);overflow:hidden;margin-top:10px}
+.prog i{display:block;height:100%;width:0;background:var(--blue)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font:700 22px/1.1 "Space Grotesk",system-ui,sans-serif}
+.stat span{font-size:12px;color:var(--mute)}
+table.cm{border-collapse:collapse;margin-top:12px;font-size:12px;font-variant-numeric:tabular-nums;width:100%}
+.cm td,.cm th{border:1px solid var(--line);text-align:center;padding:3px 0}
+.cm th{color:var(--mute);font-weight:600}
+.cm td.d{background:light-dark(#d6e0ff,#1d2a5c);font-weight:700}
+.cm td.e{color:var(--bad);font-weight:700}
+</style>
+  <section class="panel">
+    <h2>Тест на 500 зображеннях MNIST</h2>
+    <div style="font-size:14px;color:var(--mute)">Перші 500 зображень тестової вибірки MNIST з проєкту Edge Impulse; модель не бачила їх під час навчання.</div>
+    <div class="row"><button id="btnBench" disabled>Запустити тест</button></div>
+    <div class="prog"><i id="progBar"></i></div>
+    <div id="progTxt" style="font-size:13px;margin-top:4px;color:var(--mute)"></div>
+    <div class="stats" id="stats"></div>
+    <div class="scroll"><table class="cm" id="cm"></table></div>
+  </section>
+</main>
+
+<script src="test_data.js"></script>
+<script src="model_weights.js"></script>
+<script src="cnn_int8.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+$('ua').textContent = navigator.userAgent;
+$('cores').textContent = navigator.hardwareConcurrency || 'невідомо';
+$('scr').textContent = screen.width + '×' + screen.height + ' @' + (window.devicePixelRatio || 1) + 'x';
+
+let net = null;
+let ready = false;
+
+const pad = $('pad'), ctx = pad.getContext('2d');
+function clearPad() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 280, 280);
+  $('hint').style.display = '';
+}
+clearPad();
+ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 22;
+let drawing = false, last = null;
+function pos(e) {
+  const r = pad.getBoundingClientRect();
+  return [(e.clientX - r.left) * 280 / r.width, (e.clientY - r.top) * 280 / r.height];
+}
+pad.addEventListener('pointerdown', e => { drawing = true; last = pos(e); pad.setPointerCapture(e.pointerId); $('hint').style.display = 'none'; ctx.beginPath(); ctx.arc(last[0], last[1], 11, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); });
+pad.addEventListener('pointermove', e => { if (!drawing) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); last = p; });
+pad.addEventListener('pointerup', () => { drawing = false; if (ready) classifyDrawing(); });
+pad.addEventListener('pointercancel', () => { drawing = false; });
+
+function toMnist() {
+  const src = ctx.getImageData(0, 0, 280, 280).data;
+  let x0 = 280, y0 = 280, x1 = -1, y1 = -1;
+  for (let y = 0; y < 280; y++) for (let x = 0; x < 280; x++) {
+    if (src[(y * 280 + x) * 4] > 30) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  const out = new Uint8Array(784);
+  if (x1 < 0) return out;
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, s = 20 / Math.max(w, h);
+  const tmp = document.createElement('canvas'); tmp.width = 28; tmp.height = 28;
+  const t = tmp.getContext('2d'); t.fillStyle = '#000'; t.fillRect(0, 0, 28, 28);
+  t.imageSmoothingEnabled = true; t.imageSmoothingQuality = 'high';
+  const dw = w * s, dh = h * s;
+  t.drawImage(pad, x0, y0, w, h, (28 - dw) / 2, (28 - dh) / 2, dw, dh);
+  const d = t.getImageData(0, 0, 28, 28).data;
+  let sx = 0, sy = 0, sm = 0;
+  for (let i = 0; i < 784; i++) { const v = d[i * 4]; sm += v; sx += v * (i % 28); sy += v * Math.floor(i / 28); }
+  const dx = Math.round(14 - sx / sm), dy = Math.round(14 - sy / sm);
+  for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
+    const xs = x - dx, ys = y - dy;
+    if (xs >= 0 && xs < 28 && ys >= 0 && ys < 28) out[y * 28 + x] = d[(ys * 28 + xs) * 4];
+  }
+  return out;
+}
+
+function toFeatures(px) {
+  const f = new Array(784);
+  for (let i = 0; i < 784; i++) f[i] = (px[i] << 16) | (px[i] << 8) | px[i];
+  return f;
+}
+
+function run(px) {
+  const t0 = performance.now();
+  const r = net.run(px);
+  const t1 = performance.now();
+  const results = r.probs.map((v, i) => ({ label: String(i), value: v }));
+  return { res: { results }, best: results[r.best], ms: t1 - t0 };
+}
+
+function classifyDrawing() {
+  const px = toMnist();
+  const m = $('mini').getContext('2d'), img = m.createImageData(28, 28);
+  for (let i = 0; i < 784; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = px[i]; img.data[i * 4 + 3] = 255; }
+  m.putImageData(img, 0, 0);
+  const r = run(px);
+  $('pred').textContent = r.best.label;
+  $('conf').textContent = (r.best.value * 100).toFixed(1) + ' %';
+  $('tinf').textContent = r.ms.toFixed(2) + ' мс';
+  const sorted = r.res.results.slice().sort((a, b) => b.value - a.value).slice(0, 5);
+  $('bars').innerHTML = sorted.map(x => '<div class="bar"><span>' + x.label + '</span><span><i style="width:' + Math.max(1, x.value * 100).toFixed(1) + '%"></i></span><span>' + (x.value * 100).toFixed(1) + '%</span></div>').join('');
+}
+
+$('btnClassify').onclick = classifyDrawing;
+$('btnClear').onclick = () => { clearPad(); $('pred').textContent = '–'; $('conf').textContent = '–'; $('tinf').textContent = '–'; $('bars').innerHTML = ''; };
+
+const bin = atob(TEST_IMAGES_B64);
+const images = new Uint8Array(bin.length);
+for (let i = 0; i < bin.length; i++) images[i] = bin.charCodeAt(i);
+
+function stat(v, l) { return '<div class="stat"><b>' + v + '</b><span>' + l + '</span></div>'; }
+
+$('btnBench').onclick = () => {
+  $('btnBench').disabled = true;
+  const n = TEST_LABELS.length;
+  const cm = Array.from({ length: 10 }, () => new Array(10).fill(0));
+  const times = [];
+  for (let k = 0; k < 5; k++) run(images.subarray(0, 784));
+  let i = 0, correct = 0;
+  const tStart = performance.now();
+  function step() {
+    const end = Math.min(i + 20, n);
+    for (; i < end; i++) {
+      const r = run(images.subarray(i * 784, i * 784 + 784));
+      const real = +TEST_LABELS[i], pred = +r.best.label;
+      cm[real][pred]++; if (real === pred) correct++;
+      times.push(r.ms);
+    }
+    $('progBar').style.width = (100 * i / n) + '%';
+    $('progTxt').textContent = 'Оброблено ' + i + ' / ' + n + ', правильно ' + correct;
+    if (i < n) { setTimeout(step, 0); return; }
+    const wall = performance.now() - tStart;
+    const sum = times.reduce((a, b) => a + b, 0);
+    const sortedT = times.slice().sort((a, b) => a - b);
+    $('stats').innerHTML =
+      stat((100 * correct / n).toFixed(2) + ' %', 'точність (' + correct + ' з ' + n + ')') +
+      stat((sum / n).toFixed(3) + ' мс', 'середній час інференсу') +
+      stat(sortedT[0].toFixed(3) + ' / ' + sortedT[n - 1].toFixed(3), 'мін / макс, мс') +
+      stat(sortedT[Math.floor(n / 2)].toFixed(3) + ' мс', 'медіана') +
+      stat((1000 * n / wall).toFixed(0) + ' /с', 'пропускна здатність') +
+      stat((wall / 1000).toFixed(2) + ' с', 'загальний час тесту');
+    let h = '<tr><th>р\\п</th>' + [...Array(10).keys()].map(k => '<th>' + k + '</th>').join('') + '</tr>';
+    for (let r = 0; r < 10; r++) h += '<tr><th>' + r + '</th>' + cm[r].map((v, c) => '<td class="' + (r === c ? 'd' : (v ? 'e' : '')) + '">' + (v || (r === c ? 0 : '')) + '</td>').join('') + '</tr>';
+    $('cm').innerHTML = h;
+    $('progTxt').textContent = 'Готово. Рядки — справжня цифра, стовпці — передбачена.';
+    $('btnBench').disabled = false;
+  }
+  setTimeout(step, 0);
+};
+
+try {
+  net = new CnnInt8(MODEL_WEIGHTS);
+  run(images.subarray(0, 784));
+  ready = true;
+  $('status').textContent = 'Модель завантажена, працює офлайн на телефоні';
+  $('status').style.color = 'var(--ok)';
+  $('btnClassify').disabled = false;
+  $('btnBench').disabled = false;
+} catch (err) {
+  $('status').textContent = 'Помилка ініціалізації: ' + err;
+  $('status').style.color = 'var(--bad)';
+}
+}
+</script>
+</body>
+</html>
