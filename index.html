@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MNIST на смартфоні</title>
+<meta name="claude:search" content="Мобільна сторінка, що запускає квантовану int8 CNN для розпізнавання рукописних цифр MNIST локально в браузері телефона на власному JavaScript-рушії. Цифру можна намалювати пальцем або сфотографувати камерою телефона: фото проходить обробку як у MNIST (вирівнювання освітлення, пошук цифри, товщина ліній, центрування). Є тест на 500 зображеннях MNIST і копіювання зображення 28×28 для прошивки Raspberry Pi Pico. Вигляд інженерного даташиту з синьою смугою заголовка.">
 <style>
 /* VOICE: інженерний даташит, спокійний і точний
    IDEA: паспорт пристрою — смуга заголовка, панелі з вимірами
@@ -34,7 +35,7 @@ button:focus-visible{outline:3px solid #ffb800;outline-offset:2px}
 <header class="strip">
   <div class="wrap" style="padding-bottom:0">
     <h1>MNIST CNN на смартфоні</h1>
-    <p id="proj">Lab4_MNIST_Classification (Edge Impulse, id 1187442) · CNN 16-32 int8 · інференс локально на телефоні</p>
+    <p id="proj">Lab4_MNIST_Classification (Edge Impulse, id 1187442) · CNN 16-32 int8 · інференс локально на телефоні · малюнок або фото з камери</p>
   </div>
 </header>
 
@@ -79,6 +80,7 @@ button:focus-visible{outline:3px solid #ffb800;outline-offset:2px}
       <button id="btnClassify" disabled>Розпізнати</button>
       <button id="btnClear" class="ghost">Очистити</button>
     </div>
+    <div class="row"><button id="btnPicoDraw" class="ghost" disabled>Копіювати для Pico</button></div>
     <div class="res">
       <div><div class="big" id="pred">–</div></div>
       <div class="meta">
@@ -88,6 +90,51 @@ button:focus-visible{outline:3px solid #ffb800;outline-offset:2px}
       </div>
     </div>
     <div class="bars" id="bars"></div>
+  </section>
+
+
+<style>
+.shot{position:relative;width:100%;border-radius:12px;overflow:hidden;background:#000;border:2px solid var(--line);display:none}
+.shot canvas,.shot video{width:100%;display:block}
+.guide{position:absolute;left:20%;top:50%;width:60%;aspect-ratio:1;transform:translateY(-50%);border:3px solid #ffb800;border-radius:10px;pointer-events:none;display:none}
+.note{font-size:14px;color:var(--mute);margin:0 0 8px}
+select{font:16px Inter,system-ui,sans-serif;min-height:46px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;flex:1}
+.file{position:relative;flex:1;display:flex}
+.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.file span{flex:1;display:flex;align-items:center;justify-content:center;font:600 16px/1 Inter,system-ui,sans-serif;min-height:46px;padding:0 18px;border-radius:10px;border:2px solid var(--blue);background:var(--blue);color:#fff}
+.file.ghost span{background:transparent;color:var(--ink);border-color:var(--line)}
+.file input:focus-visible+span{outline:3px solid #ffb800;outline-offset:2px}
+#copyBox{width:100%;min-height:70px;font:12px/1.3 ui-monospace,monospace;margin-top:8px;display:none;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+</style>
+  <section class="panel">
+    <h2>Фото цифри з камери</h2>
+    <p class="note">Напишіть цифру темною ручкою або маркером на світлому папері, сфотографуйте так, щоб цифра була приблизно в центрі кадру. Якщо знайдено не ту цифру — торкніться її на фото.</p>
+    <div class="row">
+      <label class="file"><input id="inCam" type="file" accept="image/*" capture="environment"><span>Зробити фото</span></label>
+      <label class="file ghost"><input id="inGal" type="file" accept="image/*"><span>З галереї</span></label>
+    </div>
+    <div class="row">
+      <button id="btnLive" class="ghost">Жива камера</button>
+      <select id="polarity" aria-label="Фон"><option value="auto">Фон: автоматично</option><option value="light">Темна цифра на світлому</option><option value="dark">Світла цифра на темному</option></select>
+    </div>
+    <div id="camMsg" class="note" style="margin-top:8px"></div>
+    <div class="shot" id="shot"><canvas id="photo"></canvas><video id="video" playsinline muted></video><div class="guide" id="guide"></div></div>
+    <div class="res">
+      <div><div class="big" id="cPred">–</div></div>
+      <div class="meta">
+        <div>Впевненість: <b id="cConf">–</b></div>
+        <div>Час інференсу: <b id="cTinf">–</b></div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><canvas class="small28" id="cMini" width="28" height="28"></canvas><span style="color:var(--mute)">цифра після обробки, вхід моделі 28×28</span></div>
+      </div>
+    </div>
+    <div class="bars" id="cBars"></div>
+    <div class="row"><button id="btnPicoCam" class="ghost" disabled>Копіювати для Pico</button></div>
+  </section>
+
+  <section class="panel" id="picoPanel" style="display:none">
+    <h2>Команда для Raspberry Pi Pico</h2>
+    <p class="note" id="picoNote">Вставте рядок у Serial Monitor симулятора Wokwi з прошивкою mnist_pico.uf2 і натисніть Enter.</p>
+    <textarea id="copyBox" readonly></textarea>
   </section>
 
 <style>
@@ -117,6 +164,7 @@ table.cm{border-collapse:collapse;margin-top:12px;font-size:12px;font-variant-nu
 <script src="test_data.js"></script>
 <script src="model_weights.js"></script>
 <script src="cnn_int8.js"></script>
+<script src="photo_preproc.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -183,21 +231,147 @@ function run(px) {
   return { res: { results }, best: results[r.best], ms: t1 - t0 };
 }
 
-function classifyDrawing() {
-  const px = toMnist();
-  const m = $('mini').getContext('2d'), img = m.createImageData(28, 28);
+function show(px, ids, extra) {
+  const m = $(ids.mini).getContext('2d'), img = m.createImageData(28, 28);
   for (let i = 0; i < 784; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = px[i]; img.data[i * 4 + 3] = 255; }
   m.putImageData(img, 0, 0);
   const r = run(px);
-  $('pred').textContent = r.best.label;
-  $('conf').textContent = (r.best.value * 100).toFixed(1) + ' %';
-  $('tinf').textContent = r.ms.toFixed(2) + ' мс';
-  const sorted = r.res.results.slice().sort((a, b) => b.value - a.value).slice(0, 5);
-  $('bars').innerHTML = sorted.map(x => '<div class="bar"><span>' + x.label + '</span><span><i style="width:' + Math.max(1, x.value * 100).toFixed(1) + '%"></i></span><span>' + (x.value * 100).toFixed(1) + '%</span></div>').join('');
+  let results = r.res.results;
+  if (extra && extra.history) {
+    extra.history.push(results.map(x => x.value));
+    if (extra.history.length > 3) extra.history.shift();
+    results = results.map((x, i) => ({ label: x.label, value: extra.history.reduce((a, h) => a + h[i], 0) / extra.history.length }));
+  }
+  const best = results.reduce((a, b) => b.value > a.value ? b : a);
+  $(ids.pred).textContent = best.label;
+  $(ids.conf).textContent = (best.value * 100).toFixed(1) + ' %';
+  $(ids.tinf).textContent = r.ms.toFixed(2) + ' мс';
+  const sorted = results.slice().sort((a, b) => b.value - a.value).slice(0, 5);
+  $(ids.bars).innerHTML = sorted.map(x => '<div class="bar"><span>' + x.label + '</span><span><i style="width:' + Math.max(1, x.value * 100).toFixed(1) + '%"></i></span><span>' + (x.value * 100).toFixed(1) + '%</span></div>').join('');
+  return best;
+}
+
+const drawIds = { mini: 'mini', pred: 'pred', conf: 'conf', tinf: 'tinf', bars: 'bars' };
+const camIds = { mini: 'cMini', pred: 'cPred', conf: 'cConf', tinf: 'cTinf', bars: 'cBars' };
+let lastDraw = null, lastCam = null;
+
+function classifyDrawing() {
+  lastDraw = toMnist();
+  show(lastDraw, drawIds);
+  $('btnPicoDraw').disabled = false;
 }
 
 $('btnClassify').onclick = classifyDrawing;
-$('btnClear').onclick = () => { clearPad(); $('pred').textContent = '–'; $('conf').textContent = '–'; $('tinf').textContent = '–'; $('bars').innerHTML = ''; };
+$('btnClear').onclick = () => { clearPad(); lastDraw = null; $('btnPicoDraw').disabled = true; $('pred').textContent = '–'; $('conf').textContent = '–'; $('tinf').textContent = '–'; $('bars').innerHTML = ''; };
+
+function picoLine(px) {
+  let h = 'img ';
+  for (let i = 0; i < 784; i++) h += px[i].toString(16).padStart(2, '0');
+  return h;
+}
+async function copyPico(px) {
+  const text = picoLine(px);
+  $('picoPanel').style.display = '';
+  const box = $('copyBox');
+  box.style.display = 'block';
+  box.value = text;
+  try {
+    await navigator.clipboard.writeText(text);
+    $('picoNote').textContent = 'Рядок скопійовано. Вставте його в Serial Monitor симулятора Wokwi з прошивкою mnist_pico.uf2 і натисніть Enter.';
+  } catch (e) {
+    box.focus(); box.select();
+    $('picoNote').textContent = 'Скопіюйте рядок нижче (він уже виділений) і вставте в Serial Monitor симулятора Wokwi з прошивкою mnist_pico.uf2.';
+  }
+}
+$('btnPicoDraw').onclick = () => { if (lastDraw) copyPico(lastDraw); };
+$('btnPicoCam').onclick = () => { if (lastCam) copyPico(lastCam); };
+
+const photo = $('photo'), pctx = photo.getContext('2d', { willReadFrequently: true });
+let photoData = null, liveStream = null, liveTimer = null;
+const polarity = () => ({ auto: 'auto', light: false, dark: true })[$('polarity').value];
+
+function processPhoto(focus) {
+  if (!photoData || !ready) return;
+  const t0 = performance.now();
+  const r = PhotoPreproc.process(photoData.data, photoData.width, photoData.height, { invert: polarity(), focus });
+  const tPre = performance.now() - t0;
+  pctx.putImageData(photoData, 0, 0);
+  if (!r.found) {
+    $('camMsg').textContent = 'Цифру не знайдено. Спробуйте ближче, контрастніше або торкніться цифри на фото.';
+    return;
+  }
+  const lw = Math.max(3, photo.width / 120);
+  pctx.lineWidth = lw; pctx.strokeStyle = '#1240e0';
+  pctx.strokeRect(r.box.x, r.box.y, r.box.w, r.box.h);
+  if (focus) { pctx.fillStyle = '#ffb800'; pctx.beginPath(); pctx.arc(focus[0] * photo.width, focus[1] * photo.height, lw * 2, 0, 7); pctx.fill(); }
+  lastCam = r.pixels;
+  show(r.pixels, camIds);
+  $('btnPicoCam').disabled = false;
+  $('camMsg').textContent = 'Обробка фото: ' + tPre.toFixed(0) + ' мс · фон: ' + (r.invert ? 'темний' : 'світлий') + ' · синя рамка — знайдена цифра';
+}
+
+async function loadFile(file) {
+  if (!file) return;
+  stopLive();
+  $('camMsg').textContent = 'Обробка фото…';
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); });
+  }
+  const w = bmp.width, h = bmp.height, k = Math.min(1, 900 / Math.max(w, h));
+  photo.width = Math.round(w * k); photo.height = Math.round(h * k);
+  pctx.drawImage(bmp, 0, 0, photo.width, photo.height);
+  photoData = pctx.getImageData(0, 0, photo.width, photo.height);
+  $('shot').style.display = 'block'; photo.style.display = 'block'; $('video').style.display = 'none'; $('guide').style.display = 'none';
+  processPhoto(null);
+}
+$('inCam').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
+$('inGal').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
+$('polarity').onchange = () => { if (!liveStream) processPhoto(null); };
+photo.addEventListener('click', e => {
+  if (liveStream || !photoData) return;
+  const r = photo.getBoundingClientRect();
+  processPhoto([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+});
+
+function stopLive() {
+  if (liveTimer) clearInterval(liveTimer);
+  liveTimer = null;
+  if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+  liveStream = null;
+  $('btnLive').textContent = 'Жива камера';
+}
+$('btnLive').onclick = async () => {
+  if (liveStream) { stopLive(); return; }
+  try {
+    liveStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+  } catch (e) {
+    liveStream = null;
+    $('camMsg').textContent = 'Жива камера тут недоступна (браузер або сторінка не дають доступу). Скористайтеся кнопкою «Зробити фото» — вона відкриває камеру телефона.';
+    return;
+  }
+  const v = $('video');
+  v.srcObject = liveStream; await v.play();
+  $('shot').style.display = 'block'; v.style.display = 'block'; photo.style.display = 'none'; $('guide').style.display = 'block';
+  $('btnLive').textContent = 'Зупинити камеру';
+  $('camMsg').textContent = 'Наведіть камеру так, щоб цифра була в жовтій рамці.';
+  const history = [];
+  const roi = document.createElement('canvas'), rctx = roi.getContext('2d', { willReadFrequently: true });
+  liveTimer = setInterval(() => {
+    if (!v.videoWidth) return;
+    const gw = v.videoWidth * 0.6, s2 = Math.min(gw, v.videoHeight);
+    const sx = (v.videoWidth - s2) / 2, sy = (v.videoHeight - s2) / 2;
+    roi.width = roi.height = 240;
+    rctx.drawImage(v, sx, sy, s2, s2, 0, 0, 240, 240);
+    const d = rctx.getImageData(0, 0, 240, 240);
+    const r = PhotoPreproc.process(d.data, 240, 240, { invert: polarity() });
+    if (!r.found) { $('cPred').textContent = '–'; return; }
+    lastCam = r.pixels;
+    show(r.pixels, camIds, { history });
+    $('btnPicoCam').disabled = false;
+  }, 300);
+};
 
 const bin = atob(TEST_IMAGES_B64);
 const images = new Uint8Array(bin.length);
